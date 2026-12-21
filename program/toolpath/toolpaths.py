@@ -273,7 +273,7 @@ def translate_slice_snapshot(snapshot, offset_mm):
     exterior = snapshot.get('exterior')
     if exterior is not None:
         exterior = (
-            (exterior[0].reshape(-1, 3) + offset).ravel(),
+            exterior[0].reshape(-1, 3) + offset,
             exterior[1],
         )
     model_bounds = snapshot.get('model_bounds')

@@ -1050,6 +1050,7 @@ uniform float projectionEnabled;`,
       entry.object.matrixWorldNeedsUpdate = true;
     }
     modelTransformPreviewState = undefined;
+    scene.updateMatrixWorld(true);
     scheduleRender();
   }
 
@@ -1091,11 +1092,13 @@ uniform float projectionEnabled;`,
     descriptor.object.geometry = geometry;
     descriptor.vertexCount = data.positions.length / 3;
     descriptor.triangleCount = data.triangles.length / 3;
+    descriptor.object.updateWorldMatrix(true, false);
     descriptor.bounds.setFromObject(descriptor.object);
   }
 
   function translateDescriptorGeometry(descriptor, delta) {
     descriptor.object.geometry.translate(delta[0], delta[1], delta[2]);
+    descriptor.object.updateWorldMatrix(true, false);
     descriptor.bounds.setFromObject(descriptor.object);
   }
 
