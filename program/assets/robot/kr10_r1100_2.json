@@ -1,0 +1,150 @@
+{
+  "name": "KUKA KR 10 R1100-2",
+  "generation": "KR AGILUS 2nd generation",
+  "robot_family": "KR 10 R1100-2 / KR AGILUS",
+  "coordinate_system": {
+    "length_unit": "m",
+    "angle_unit_internal": "rad",
+    "angle_unit_api": "deg",
+    "up_axis": [0.0, 0.0, 1.0]
+  },
+  "frames": {
+    "base": "base_link",
+    "reference_tool_frame": "tool0"
+  },
+  "kinematic_chain": [
+    {
+      "name": "joint_1",
+      "origin_xyz_m": [0.0, 0.0, 0.208],
+      "origin_rpy_rad": [3.141592653589793, 0.0, 0.0],
+      "axis": [0.0, 0.0, 1.0],
+      "lower_deg": -170.0,
+      "upper_deg": 170.0,
+      "max_velocity_deg_s": 300.0
+    },
+    {
+      "name": "joint_2",
+      "origin_xyz_m": [0.025, -0.0907, -0.192],
+      "origin_rpy_rad": [1.5707963267948966, 0.0, 0.0],
+      "axis": [0.0, 0.0, 1.0],
+      "lower_deg": -190.0,
+      "upper_deg": 45.0,
+      "max_velocity_deg_s": 225.0
+    },
+    {
+      "name": "joint_3",
+      "origin_xyz_m": [0.56, 0.0, -0.0042],
+      "origin_rpy_rad": [0.0, 0.0, 0.0],
+      "axis": [0.0, 0.0, 1.0],
+      "lower_deg": -120.0,
+      "upper_deg": 156.0,
+      "max_velocity_deg_s": 330.0
+    },
+    {
+      "name": "joint_4",
+      "origin_xyz_m": [0.196, -0.025, -0.0865],
+      "origin_rpy_rad": [1.5707963267948966, 0.0, -1.5707963267948966],
+      "axis": [0.0, 0.0, 1.0],
+      "lower_deg": -185.0,
+      "upper_deg": 185.0,
+      "max_velocity_deg_s": 360.0
+    },
+    {
+      "name": "joint_5",
+      "origin_xyz_m": [0.0, 0.0505, -0.319],
+      "origin_rpy_rad": [0.0, 1.5707963267948966, 1.5707963267948966],
+      "axis": [0.0, 0.0, 1.0],
+      "lower_deg": -120.0,
+      "upper_deg": 120.0,
+      "max_velocity_deg_s": 360.0
+    },
+    {
+      "name": "joint_6",
+      "origin_xyz_m": [0.0615, 0.0, -0.0505],
+      "origin_rpy_rad": [1.5707963267948966, 0.0, -1.5707963267948966],
+      "axis": [0.0, 0.0, 1.0],
+      "lower_deg": -350.0,
+      "upper_deg": 350.0,
+      "max_velocity_deg_s": 433.0
+    }
+  ],
+  "tool_transform": {
+    "parent_link": "link_6",
+    "child_link": "tool0",
+    "origin_xyz_m": [0.0, 0.0, -0.0285],
+    "origin_rpy_rad": [3.141592653589793, 0.0, 3.141592653589793]
+  },
+  "visuals": [
+    {
+      "link": "base_link",
+      "file": "base_link.dae",
+      "origin_xyz_m": [0.0, 0.0, 0.0],
+      "origin_rpy_rad": [0.0, 0.0, 0.0]
+    },
+    {
+      "link": "link_1",
+      "file": "link_1.dae",
+      "origin_xyz_m": [0.0, 0.0, 0.208],
+      "origin_rpy_rad": [-3.141592653589793, 0.0, 0.0]
+    },
+    {
+      "link": "link_2",
+      "file": "link_2.dae",
+      "origin_xyz_m": [-0.4, -0.025, -0.0907],
+      "origin_rpy_rad": [1.5707963267948966, 0.0, 1.5707963267948966]
+    },
+    {
+      "link": "link_3",
+      "file": "link_3.dae",
+      "origin_xyz_m": [-0.025, 0.96, -0.0865],
+      "origin_rpy_rad": [1.5707963267948966, 0.0, 0.0]
+    },
+    {
+      "link": "link_4",
+      "file": "link_4.dae",
+      "origin_xyz_m": [-0.985, 0.0, 0.221],
+      "origin_rpy_rad": [0.0, 1.5707963267948966, 0.0]
+    },
+    {
+      "link": "link_5",
+      "file": "link_5.dae",
+      "origin_xyz_m": [-0.54, 0.985, -0.0505],
+      "origin_rpy_rad": [1.5707963267948966, 0.0, 0.0]
+    },
+    {
+      "link": "link_6",
+      "file": "link_6.dae",
+      "origin_xyz_m": [-0.985, 0.0, 0.6015],
+      "origin_rpy_rad": [0.0, 1.5707963267948966, 0.0]
+    }
+  ],
+  "dh": {
+    "convention": "standard DH, as used by visose/Robots (SphericalWristKinematics)",
+    "alpha_deg": [90.0, 0.0, 90.0, -90.0, 90.0, 0.0],
+    "a_m": [0.025, 0.56, 0.025, 0.0, 0.0, 0.0],
+    "d_m": [0.4, 0.0, 0.0, 0.515, 0.0, 0.09]
+  },
+  "kuka_conversion": {
+    "description": "RobotKuka.DegreeToRadian / RadianToDegree conventions from visose/Robots, adapted to KUKA external A1-A6 values.",
+    "external_zero_to_dh_offset_rad": [0.0, 0.0, 1.5707963267948966, 0.0, 0.0, 0.0],
+    "external_to_dh_sign": [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0],
+    "dh_to_tool0_rotation_rpy_rad": [0.0, 0.0, 3.141592653589793]
+  },
+  "demo_pose_deg": [0.0, -100.0, 150.0, 0.0, -20.0, -180.0],
+  "solver": {
+    "backend": "visose/Robots SphericalWristKinematics (MIT), Python port",
+    "position_tolerance_m": 0.00005,
+    "orientation_tolerance_deg": 0.01,
+    "dedupe_tolerance_deg": 0.1
+  },
+  "provenance": {
+    "official_geometry": "https://github.com/kuka-ros/kuka_robot_descriptions/blob/master/kuka_agilus_support/urdf/kr10_r1100_2_macro.xacro",
+    "official_geometry_license": "Apache-2.0, Copyright KUKA Hungaria Kft.",
+    "robots_solver": "https://github.com/visose/Robots/blob/master/src/Robots/Kinematics/SphericalWristKinematics.cs",
+    "robots_license": "MIT",
+    "kuka_conventions": "https://github.com/visose/Robots/blob/master/src/Robots/Manufacturers/KUKA/Kuka.cs",
+    "official_specs": "https://www.kuka.com/en-us/products/robotics-systems/industrial-robots/kr-agilus",
+    "prc_exact_preset": "KUKA.KUKA_KR610R11002 (optional licensed gRPC backend)",
+    "note": "The generic Robots online library entries named KR10-R1100 do not carry the -2 suffix and must not be treated as KR 10 R1100-2 evidence. This model uses the KUKA-published kr10_r1100_2 URDF geometry and its verified equivalent spherical-wrist DH parameters."
+  }
+}

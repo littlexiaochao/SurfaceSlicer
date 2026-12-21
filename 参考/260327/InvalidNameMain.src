@@ -1,0 +1,13 @@
+&ACCESS RVO
+&REL 1
+&PARAM EDITMASK = *
+&PARAM TEMPLATE = C:\KRC\Roboter\Template\vorgabe
+DEF InvalidNameMain ( )
+InvalidName()
+InvalidName1()
+InvalidName2()
+InvalidName3()
+InvalidName4()
+InvalidName5()
+InvalidName6()
+END

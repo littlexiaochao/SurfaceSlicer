@@ -1,0 +1,11 @@
+{
+  "name": "surface-obj-viewer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "three": "0.183.2"
+  }
+}

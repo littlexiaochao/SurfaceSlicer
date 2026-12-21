@@ -1,0 +1,1072 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>SurfaceSlicer</title>
+    <link rel="icon" href="data:,">
+    <script>
+      try {
+        if (localStorage.getItem('slicer-theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch (_) {}
+    </script>
+    <link rel="stylesheet" href="/viewer.css">
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+    <script type="module" src="/viewer.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <main class="workspace">
+        <aside class="inspector" aria-label="操作面板">
+          <div class="inspector-tabs" role="tablist" aria-label="操作步骤">
+            <button class="inspector-tab" id="tab-import" type="button" role="tab" aria-selected="true" aria-controls="panel-import">导入</button>
+            <button class="inspector-tab" id="tab-slice" type="button" role="tab" aria-selected="false" aria-controls="panel-slice" tabindex="-1">切片</button>
+            <button class="inspector-tab" id="tab-export" type="button" role="tab" aria-selected="false" aria-controls="panel-export" tabindex="-1">导出 G-code</button>
+          </div>
+
+          <div class="inspector-panels">
+            <section class="inspector-panel" id="panel-import" role="tabpanel" aria-labelledby="tab-import">
+              <section class="inspector-section import-section" aria-label="导入模型">
+                <h2>导入模型</h2>
+                <div class="import-actions">
+                  <input class="import-input" id="import-file" type="file" accept=".obj,model/obj" aria-describedby="import-status">
+                  <label class="import-button" for="import-file">导入 OBJ</label>
+                  <button class="example-button" id="example-solid" type="button">封闭示例</button>
+                  <button class="example-button" id="example-open" type="button">开放示例</button>
+                </div>
+                <p class="import-status" id="import-status" aria-live="polite"></p>
+              </section>
+
+              <section class="inspector-section shell-section" id="shell-section" hidden>
+                <h2>加厚设置</h2>
+                <label class="thermal-field">
+                  <span>壳体厚度</span>
+                  <span class="thermal-input">
+                    <input id="shell-thickness" type="number" min="0" step="any" value="1" aria-describedby="thickness-unit shell-status">
+                    <span id="thickness-unit">mm</span>
+                  </span>
+                </label>
+                <p class="thermal-status" id="shell-status" aria-live="polite"></p>
+              </section>
+
+              <section class="inspector-section tetra-section" id="tetra-section" hidden>
+                <h2>四面体划分</h2>
+                <label class="thermal-field">
+                  <span>目标边长</span>
+                  <span class="thermal-input">
+                    <input id="mesh-size" type="number" min="0" step="any" value="1" aria-describedby="mesh-unit mesh-recommendation tetra-status">
+                    <span id="mesh-unit">mm</span>
+                  </span>
+                </label>
+                <p class="thermal-help" id="mesh-recommendation" aria-live="polite"></p>
+                <button class="shell-preview-button" id="tetrahedralize" type="button">四面体化</button>
+                <div class="quality-readout">
+                  <span>网格质量中位数</span>
+                  <output id="mesh-quality" aria-live="polite">—</output>
+                </div>
+                <p class="thermal-status" id="tetra-status" aria-live="polite"></p>
+              </section>
+            </section>
+
+            <section class="inspector-panel" id="panel-slice" role="tabpanel" aria-labelledby="tab-slice" hidden>
+              <section class="inspector-section result-section">
+                <h2>计算场</h2>
+                <button class="compute-field-button" id="compute-field" type="button">计算场</button>
+                <p class="result-help">等值面使用四面体场提取；开放模型会先自动加厚。</p>
+              </section>
+
+              <section class="inspector-section thermal-section" aria-label="切片设置">
+                <h2>切片设置</h2>
+                <form id="thermal-form">
+                  <div class="thermal-fields">
+                    <label class="thermal-field">
+                      <span>首层高度</span>
+                      <span class="thermal-input">
+                        <input id="first-layer-height" type="number" min="0" step="any" value="0.2" required aria-describedby="first-layer-height-unit">
+                        <span id="first-layer-height-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>加热高度</span>
+                      <span class="thermal-input">
+                        <input id="heat-height" type="number" min="0" step="any" value="2" required aria-describedby="height-unit thermal-help">
+                        <span id="height-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>切片间距</span>
+                      <span class="thermal-input">
+                        <input id="slice-spacing" type="number" min="0" step="any" value="0.2" required aria-describedby="spacing-unit thermal-help">
+                        <span id="spacing-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>悬垂阈值</span>
+                      <span class="thermal-input">
+                        <input id="overhang-threshold" type="number" min="0" max="90" step="0.1" value="60" required>
+                        <span>°</span>
+                      </span>
+                    </label>
+                  </div>
+                  <div class="thermal-field weight-field">
+                    <div class="weight-label">
+                      <label for="height-strength">高度场权重</label>
+                      <output id="height-strength-value" for="height-strength" aria-live="off">0.50</output>
+                    </div>
+                    <input id="height-strength" type="range" min="0" max="1" step="0.01" value="0.5" aria-describedby="weight-endpoints">
+                    <div class="weight-endpoints" id="weight-endpoints">
+                      <span>0 传播距离</span>
+                      <span>1 高度差</span>
+                    </div>
+                  </div>
+                  <p class="thermal-help" id="thermal-help">生成结果后，修改切片设置会自动更新。</p>
+                  <p class="thermal-status" id="thermal-status" aria-live="polite"></p>
+                </form>
+              </section>
+
+              <section class="inspector-section path-section" aria-labelledby="path-title">
+                <header class="path-settings-heading">
+                  <h2 id="path-title">打印路径</h2>
+                  <button class="thermal-export print-settings-open" id="open-print-settings" type="button" aria-haspopup="dialog" aria-controls="print-settings-dialog">高级设置</button>
+                </header>
+                <div class="print-device">
+                  <label class="thermal-field">
+                    <span>打印设备</span>
+                    <select class="thermal-select" id="print-device">
+                      <option value="printer" selected>普通 3D 打印机</option>
+                      <option value="kuka">KUKA KR 10 R1100-2</option>
+                    </select>
+                  </label>
+                  <button class="thermal-export" id="open-krl-settings" type="button" aria-haspopup="dialog" aria-controls="krl-settings-dialog" hidden>KUKA 设置</button>
+                </div>
+                <p class="thermal-help">普通打印机默认 首层 50 / 打印 200 / 空驶 500 mm/s；KUKA 默认 首层 30 / 打印 30 / 空驶 300 mm/s。切换设备会载入对应默认值。</p>
+                <form id="path-form">
+                  <div class="thermal-fields">
+                    <label class="thermal-field">
+                      <span>首层速度</span>
+                      <span class="thermal-input">
+                        <input id="first-layer-speed" name="first_layer_speed_mm_s" type="number" min="0.001" step="any" value="50" required aria-describedby="first-layer-speed-unit">
+                        <span id="first-layer-speed-unit">mm/s</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>打印速度</span>
+                      <span class="thermal-input">
+                        <input id="print-speed" name="print_speed_mm_s" type="number" min="0.001" step="any" value="200" required aria-describedby="print-speed-unit">
+                        <span id="print-speed-unit">mm/s</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>空驶速度</span>
+                      <span class="thermal-input">
+                        <input id="travel-speed" name="travel_speed_mm_s" type="number" min="0.001" step="any" value="500" required aria-describedby="travel-speed-unit">
+                        <span id="travel-speed-unit">mm/s</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>线宽</span>
+                      <span class="thermal-input">
+                        <input id="print-line-width" type="number" min="0" step="any" value="0.42" required aria-describedby="print-line-unit">
+                        <span id="print-line-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>耗材直径</span>
+                      <span class="thermal-input">
+                        <input id="filament-diameter" type="number" min="0" step="any" value="1.75" required aria-describedby="filament-diameter-unit">
+                        <span id="filament-diameter-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>回抽长度</span>
+                      <span class="thermal-input">
+                        <input id="retraction-length" type="number" min="0" step="any" value="0.8" required aria-describedby="retraction-length-unit">
+                        <span id="retraction-length-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field" title="空走中段相对于等值面凸包上沿的 Z 向距离">
+                      <span>空走净空</span>
+                      <span class="thermal-input">
+                        <input id="travel-clearance" type="number" min="0" step="any" value="0.3" required aria-describedby="travel-clearance-unit">
+                        <span id="travel-clearance-unit">mm</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>壁圈数</span>
+                      <span class="thermal-input">
+                        <input id="wall-count" type="number" min="0" step="1" value="2" required>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>顶层实心层数</span>
+                      <span class="thermal-input">
+                        <input id="top-solid-layers" type="number" min="0" step="1" value="3" required>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>底层实心层数</span>
+                      <span class="thermal-input">
+                        <input id="bottom-solid-layers" type="number" min="0" step="1" value="3" required>
+                      </span>
+                    </label>
+                    <label class="thermal-field">
+                      <span>填充图案</span>
+                      <select class="thermal-select" id="infill-pattern">
+                        <option value="alternating" selected>交替直线</option>
+                        <option value="concentric">同心</option>
+                      </select>
+                    </label>
+                    <label class="thermal-field">
+                      <span>稀疏填充密度</span>
+                      <span class="thermal-input">
+                        <input id="infill-density" type="number" min="0" max="100" step="any" value="20" required aria-describedby="infill-density-unit">
+                        <span id="infill-density-unit">%</span>
+                      </span>
+                    </label>
+                    <label class="thermal-field" id="infill-angle-option">
+                      <span>起始填充角</span>
+                      <span class="thermal-input">
+                        <input id="infill-angle" type="number" step="any" value="45" required aria-describedby="infill-angle-unit">
+                        <span id="infill-angle-unit">°</span>
+                      </span>
+                    </label>
+                  </div>
+                  <button class="compute-field-button" id="generate-paths" type="submit" disabled>生成路径</button>
+                  <p class="thermal-status" id="path-status" aria-live="polite">计算切片后可生成路径。</p>
+                </form>
+                <div class="robot-controls" id="robot-controls" hidden>
+                  <label class="thermal-field robot-play-mode">
+                    <span>仿真范围</span>
+                    <select class="thermal-select" id="robot-play-mode">
+                      <option value="layer" selected>当前层</option>
+                      <option value="job">全过程</option>
+                    </select>
+                  </label>
+                  <button class="thermal-export" id="robot-play" type="button" disabled>播放本层</button>
+                  <output class="robot-status" id="robot-status" aria-live="polite"></output>
+                  <label class="thermal-field robot-play-speed">
+                    <span>播放速度</span>
+                    <span class="thermal-input">
+                      <input id="robot-play-speed" type="number" min="0.001" step="any" value="200" required aria-describedby="robot-play-speed-unit">
+                      <span id="robot-play-speed-unit">mm/s</span>
+                    </span>
+                  </label>
+                  <output class="robot-joints" id="robot-joints" aria-label="机械臂关节角" aria-live="off" hidden></output>
+                </div>
+                <dialog class="print-settings-dialog" id="print-settings-dialog" aria-labelledby="print-settings-title" aria-describedby="print-settings-preset">
+                  <form id="advanced-print-form">
+                    <header class="print-settings-heading">
+                      <h2 id="print-settings-title">高级打印设置</h2>
+                      <p id="print-settings-preset">默认参考 Bambu Lab P1S · PLA Basic · 纹理 PEI 板</p>
+                    </header>
+                    <div class="print-settings-body">
+                      <fieldset class="print-settings-group">
+                        <legend>打印平台</legend>
+                        <div class="thermal-fields print-volume-fields">
+                          <label class="thermal-field">
+                            <span>X 宽度</span>
+                            <span class="thermal-input">
+                              <input name="bed_width_mm" type="number" min="0.001" step="any" value="256" required autofocus aria-describedby="print-bed-x-unit">
+                              <span id="print-bed-x-unit">mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>Y 深度</span>
+                            <span class="thermal-input">
+                              <input name="bed_depth_mm" type="number" min="0.001" step="any" value="256" required aria-describedby="print-bed-y-unit">
+                              <span id="print-bed-y-unit">mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>Z 成形高度</span>
+                            <span class="thermal-input">
+                              <input name="build_height_mm" type="number" min="0.001" step="any" value="256" required aria-describedby="print-bed-z-unit">
+                              <span id="print-bed-z-unit">mm</span>
+                            </span>
+                          </label>
+                        </div>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>温度</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>首层喷嘴</span>
+                            <span class="thermal-input">
+                              <input name="first_layer_nozzle_temperature_c" type="number" min="0" max="500" step="any" value="220" required aria-describedby="first-nozzle-temp-unit">
+                              <span id="first-nozzle-temp-unit">°C</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>后续层喷嘴</span>
+                            <span class="thermal-input">
+                              <input name="nozzle_temperature_c" type="number" min="0" max="500" step="any" value="220" required aria-describedby="nozzle-temp-unit">
+                              <span id="nozzle-temp-unit">°C</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>首层热床</span>
+                            <span class="thermal-input">
+                              <input name="first_layer_bed_temperature_c" type="number" min="0" max="200" step="any" value="55" required aria-describedby="first-bed-temp-unit">
+                              <span id="first-bed-temp-unit">°C</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>后续层热床</span>
+                            <span class="thermal-input">
+                              <input name="bed_temperature_c" type="number" min="0" max="200" step="any" value="55" required aria-describedby="bed-temp-unit">
+                              <span id="bed-temp-unit">°C</span>
+                            </span>
+                          </label>
+                        </div>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>路径与冷却</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>模型冷却风扇</span>
+                            <span class="thermal-input">
+                              <input name="cooling_fan_pct" type="number" min="0" max="100" step="any" value="100" required aria-describedby="cooling-fan-unit">
+                              <span id="cooling-fan-unit">%</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>短距离空走阈值</span>
+                            <span class="thermal-input">
+                              <input name="short_travel_max_mm" type="number" min="0" step="any" value="1" required aria-describedby="short-travel-unit">
+                              <span id="short-travel-unit">mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>填充与内墙重叠</span>
+                            <span class="thermal-input">
+                              <input name="infill_wall_overlap_pct" type="number" min="0" max="100" step="any" value="30" required aria-describedby="infill-overlap-unit">
+                              <span id="infill-overlap-unit">%</span>
+                            </span>
+                          </label>
+                        </div>
+                        <label class="print-calibration-option">
+                          <input name="first_layer_fan_enabled" type="checkbox" aria-describedby="cooling-fan-hint">
+                          <span>首层开启模型冷却风扇</span>
+                        </label>
+                        <p class="print-settings-hint" id="cooling-fan-hint">关闭时首层不开启风扇，后续层按设定百分比使用 M106 开启冷却。</p>
+                        <p class="print-settings-hint">短距离空走以及稀疏、实心填充路径之间的空走不执行 Z 向抬升。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>挤出与校准</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>挤出倍率</span>
+                            <span class="thermal-input">
+                              <input name="extrusion_multiplier" type="number" min="0.001" max="10" step="any" value="0.98" required aria-describedby="flow-ratio-hint">
+                              <span aria-hidden="true">×</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>校准挤出倍率</span>
+                            <span class="thermal-input">
+                              <input name="flow_calibration_extrusion_multiplier" type="number" min="0.001" max="10" step="any" value="1" required>
+                              <span aria-hidden="true">×</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>校准线速度</span>
+                            <span class="thermal-input">
+                              <input name="flow_calibration_speed_mm_s" type="number" min="0.001" step="any" value="50" required>
+                              <span>mm/s</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>起点 X</span>
+                            <span class="thermal-input">
+                              <input name="flow_calibration_start_x_mm" type="number" min="0" step="any" value="10" required>
+                              <span>mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>起点 Y</span>
+                            <span class="thermal-input">
+                              <input name="flow_calibration_start_y_mm" type="number" min="0" step="any" value="10" required>
+                              <span>mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>终点 X</span>
+                            <span class="thermal-input">
+                              <input name="flow_calibration_end_x_mm" type="number" min="0" step="any" value="110" required>
+                              <span>mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>终点 Y</span>
+                            <span class="thermal-input">
+                              <input name="flow_calibration_end_y_mm" type="number" min="0" step="any" value="10" required>
+                              <span>mm</span>
+                            </span>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint" id="flow-ratio-hint">1.00 对应 100% 的计算送丝量。</p>
+                        <label class="print-calibration-option">
+                          <input name="flow_calibration_enabled" type="checkbox" checked aria-describedby="flow-calibration-hint">
+                          <span>打印前预挤出校准线</span>
+                        </label>
+                        <p class="print-settings-hint" id="flow-calibration-hint">坐标相对打印平台左下角。两段校准线平行，中心距为 0.4 mm。</p>
+                      </fieldset>
+                    </div>
+                    <footer class="print-settings-actions">
+                      <button class="thermal-export" id="cancel-print-settings" type="button">取消</button>
+                      <button class="compute-field-button" type="submit">应用设置</button>
+                    </footer>
+                  </form>
+                </dialog>
+                <dialog class="print-settings-dialog" id="krl-settings-dialog" aria-labelledby="krl-settings-title">
+                  <form id="krl-settings-form">
+                    <header class="print-settings-heading">
+                      <h2 id="krl-settings-title">KUKA 设置</h2>
+                    </header>
+                    <div class="print-settings-body">
+                      <fieldset class="print-settings-group">
+                        <legend>工作平台与工具</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>工作平台编号 BASE_DATA</span>
+                            <span class="thermal-input">
+                              <input name="base_index" type="number" min="1" max="32" step="1" value="2" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>工具编号 TOOL_DATA</span>
+                            <span class="thermal-input">
+                              <input name="tool_index" type="number" min="0" max="16" step="1" value="2" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>进场点抬高量</span>
+                            <span class="thermal-input">
+                              <input name="approach_height_mm" type="number" min="0.1" max="1000" step="any" value="10" required>
+                              <span aria-hidden="true">mm</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>进场 PTP 速度</span>
+                            <span class="thermal-input">
+                              <input name="approach_ptp_speed_pct" type="number" min="1" max="100" step="any" value="100" required>
+                              <span aria-hidden="true">%</span>
+                            </span>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">默认读取 BASE_DATA[2]、TOOL_DATA[2]；工具头 TCP 会按当前仿真标定显式写入。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>工具头朝向</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>靠向全局 Z 权重</span>
+                            <span class="thermal-input">
+                              <input name="tcp_z_world_weight" type="number" min="0" max="1" step="0.01" value="0" required>
+                              <span aria-hidden="true">0–1</span>
+                            </span>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">0 保持节点法线方向，1 让工具头轴线严格对齐全局 +Z，中间值按朝向矢量线性插值后归一化。只重新求解机械臂姿态，无需重新计算打印路径。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>关节跳变诊断</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>单节点变化阈值</span>
+                            <span class="thermal-input">
+                              <input name="joint_jump_threshold_deg" type="number" min="0.1" max="180" step="0.1" value="50" required>
+                              <span aria-hidden="true">°</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>A4/A6 反向阈值</span>
+                            <span class="thermal-input">
+                              <input name="a4_a6_reversal_threshold_deg" type="number" min="0.1" max="180" step="0.1" value="70" required>
+                              <span aria-hidden="true">°</span>
+                            </span>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">相邻节点任一关节变化超过第一项，或 A4 与 A6 同时反向且均超过第二项时，在“关节跳变”标签中标记。修改后只更新关节诊断。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>外部允许运行</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>允许运行输入</span>
+                            <span class="thermal-input">
+                              <input name="permit_input" type="number" min="0" max="4096" step="1" value="0" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>允许有效电平</span>
+                            <select class="thermal-select" name="permit_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">IO 编号 0 表示未配置。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>挤出设备</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>驱动模式</span>
+                            <select class="thermal-select" name="extruder_mode">
+                              <option value="position" selected>线性打印头位置脉冲</option>
+                              <option value="analog">模拟送丝速度</option>
+                              <option value="digital">数字启停</option>
+                              <option value="off">关闭</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>挤出使能输出</span>
+                            <span class="thermal-input">
+                              <input name="extruder_digital_output" type="number" min="0" max="4096" step="1" value="16" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>使能有效电平</span>
+                            <select class="thermal-select" name="extruder_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>挤出位置 / 速度模拟输出</span>
+                            <span class="thermal-input">
+                              <input name="extruder_analog_output" type="number" min="0" max="32" step="1" value="3" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>挤出触发脉冲输出</span>
+                            <span class="thermal-input">
+                              <input name="extruder_trigger_output" type="number" min="0" max="4096" step="1" value="15" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>触发脉冲宽度</span>
+                            <span class="thermal-input">
+                              <input name="extruder_trigger_pulse_s" type="number" min="0.01" max="10" step="any" value="0.2" required>
+                              <span aria-hidden="true">s</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>回抽后挤出值归零</span>
+                            <select class="thermal-select" name="extruder_reset_after_retract" data-boolean>
+                              <option value="true" selected>是</option>
+                              <option value="false">否</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>Z 向动作速度</span>
+                            <span class="thermal-input">
+                              <input name="z_action_speed_mm_s" type="number" min="0.001" max="10000" step="any" value="12" required>
+                              <span aria-hidden="true">mm/s</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>回抽 / 预挤出速度</span>
+                            <span class="thermal-input">
+                              <input name="retract_speed_mm_s" type="number" min="0.001" max="10000" step="any" value="40" required>
+                              <span aria-hidden="true">mm/s</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>送丝速度满量程</span>
+                            <span class="thermal-input">
+                              <input name="extruder_full_scale_mm_s" type="number" min="0.001" max="10000" step="any" value="30" required>
+                              <span aria-hidden="true">mm/s</span>
+                            </span>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">默认按参考的线性打印头模式：ANOUT[3] 写累计挤出位置，OUT[15] 在每个 LIN 前触发，OUT[16] 是挤出送线使能。数字 OUT[3] 属于另一组 IO，用于冷却风扇。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>模型冷却风扇</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>驱动模式</span>
+                            <select class="thermal-select" name="fan_mode">
+                              <option value="digital" selected>数字启停</option>
+                              <option value="analog">模拟调速</option>
+                              <option value="off">关闭</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>冷却使能输出</span>
+                            <span class="thermal-input">
+                              <input name="fan_digital_output" type="number" min="0" max="4096" step="1" value="3" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>使能有效电平</span>
+                            <select class="thermal-select" name="fan_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>冷却速度模拟输出</span>
+                            <span class="thermal-input">
+                              <input name="fan_analog_output" type="number" min="0" max="32" step="1" value="0" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>冷却速度</span>
+                            <span class="thermal-input">
+                              <input name="fan_speed_pct" type="number" min="0" max="100" step="any" value="100" required>
+                              <span aria-hidden="true">%</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>开启层</span>
+                            <span class="thermal-input">
+                              <input name="fan_start_layer" type="number" min="1" max="1000000" step="1" value="1" required>
+                            </span>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">默认使用数字输出 OUT[3] 控制冷却风扇，可按层开启。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>面板指示与安全继电器</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>面板绿灯输出</span>
+                            <span class="thermal-input">
+                              <input name="panel_green_light_output" type="number" min="0" max="4096" step="1" value="4" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>绿灯有效电平</span>
+                            <select class="thermal-select" name="panel_green_light_active_high" data-boolean>
+                              <option value="true" selected>高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>外部急停继电器输出</span>
+                            <span class="thermal-input">
+                              <input name="safety_relay_output" type="number" min="0" max="4096" step="1" value="6" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>继电器有效电平</span>
+                            <select class="thermal-select" name="safety_relay_active_high" data-boolean>
+                              <option value="true" selected>高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                        </div>
+                        <p class="print-settings-hint">参考程序在温度就绪后置 OUT[4] 和 OUT[6] 为有效，并在程序结束时保持该状态。</p>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>喷嘴加热</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>加热使能输出</span>
+                            <span class="thermal-input">
+                              <input name="nozzle_heater_enable_output" type="number" min="0" max="4096" step="1" value="2" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>使能有效电平</span>
+                            <select class="thermal-select" name="nozzle_heater_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>目标温度模拟输出</span>
+                            <span class="thermal-input">
+                              <input name="nozzle_temperature_analog_output" type="number" min="0" max="32" step="1" value="0" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>温度输出满量程</span>
+                            <span class="thermal-input">
+                              <input name="nozzle_temperature_full_scale_c" type="number" min="0.001" max="10000" step="any" value="300" required>
+                              <span aria-hidden="true">°C</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>温度就绪输入</span>
+                            <span class="thermal-input">
+                              <input name="nozzle_temperature_ready_input" type="number" min="0" max="4096" step="1" value="2" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>就绪有效电平</span>
+                            <select class="thermal-select" name="nozzle_temperature_ready_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                        </div>
+                      </fieldset>
+                      <fieldset class="print-settings-group">
+                        <legend>平台加热</legend>
+                        <div class="thermal-fields">
+                          <label class="thermal-field">
+                            <span>加热使能输出</span>
+                            <span class="thermal-input">
+                              <input name="bed_heater_enable_output" type="number" min="0" max="4096" step="1" value="1" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>使能有效电平</span>
+                            <select class="thermal-select" name="bed_heater_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                          <label class="thermal-field">
+                            <span>目标温度模拟输出</span>
+                            <span class="thermal-input">
+                              <input name="bed_temperature_analog_output" type="number" min="0" max="32" step="1" value="0" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>温度输出满量程</span>
+                            <span class="thermal-input">
+                              <input name="bed_temperature_full_scale_c" type="number" min="0.001" max="10000" step="any" value="120" required>
+                              <span aria-hidden="true">°C</span>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>温度就绪输入</span>
+                            <span class="thermal-input">
+                              <input name="bed_temperature_ready_input" type="number" min="0" max="4096" step="1" value="1" required>
+                            </span>
+                          </label>
+                          <label class="thermal-field">
+                            <span>就绪有效电平</span>
+                            <select class="thermal-select" name="bed_temperature_ready_active_high" data-boolean>
+                              <option value="true">高电平</option>
+                              <option value="false">低电平</option>
+                            </select>
+                          </label>
+                        </div>
+                      </fieldset>
+                      <p class="print-settings-hint">OUT[1] 是热床加热，OUT[2] 是喷嘴加热。默认同时等待 IN[1]/IN[2] 温度就绪。目标温度模拟输出留空时仅使用开关量和就绪反馈。</p>
+                    </div>
+                    <footer class="print-settings-actions">
+                      <button class="thermal-export" id="cancel-krl-settings" type="button">取消</button>
+                      <button class="compute-field-button" type="submit">应用设置</button>
+                    </footer>
+                  </form>
+                </dialog>
+              </section>
+            </section>
+
+            <section class="inspector-panel" id="panel-export" role="tabpanel" aria-labelledby="tab-export" hidden>
+              <section class="inspector-section export-section">
+                <h2>文件导出</h2>
+                <label class="thermal-field">
+                  <span>导出内容</span>
+                  <select class="thermal-select" id="export-kind">
+                    <option value="toolpath" selected>Bambu G-code</option>
+                    <option value="krl" hidden disabled>KUKA KRL（SRC / ZIP）</option>
+                    <option value="slice">切片几何（JSON）</option>
+                  </select>
+                </label>
+                <label class="thermal-field" id="export-range-field" hidden>
+                  <span>导出范围</span>
+                  <select class="thermal-select" id="export-range">
+                    <option value="all" selected>导出全部层</option>
+                    <option value="current">导出当前范围</option>
+                  </select>
+                </label>
+                <p class="export-summary" id="export-summary" aria-live="polite">生成打印路径后可导出 G-code。</p>
+                <button class="thermal-export export-button" id="export-field" type="button" disabled>导出 G-code</button>
+                <p class="export-status" id="export-status" aria-live="polite"></p>
+              </section>
+            </section>
+          </div>
+        </aside>
+
+        <section class="viewer-panel" aria-label="三维视图">
+          <div class="viewport-bar">
+            <div class="viewport-title"><span class="viewport-dot" aria-hidden="true"></span>三维视图</div>
+            <div class="viewport-actions">
+              <div class="view-actions" role="group" aria-label="显示模式">
+                <details class="view-dropdown" id="model-mode-menu">
+                  <summary id="model-mode-summary">模型显示 <span aria-hidden="true">▾</span></summary>
+                  <div class="view-dropdown-menu">
+                    <button id="display-model" type="button" aria-pressed="true" disabled>显示模型</button>
+                    <button id="ghost-model" type="button" aria-pressed="false" disabled>半透明模型</button>
+                  </div>
+                </details>
+                <button id="display-thermal" type="button" aria-pressed="false" disabled>混合场</button>
+                <button id="display-layers" type="button" aria-pressed="false" disabled>切片结果</button>
+                <button id="display-paths" type="button" aria-pressed="false" disabled>路径预览</button>
+              </div>
+              <div class="view-actions" role="group" aria-label="显示设置">
+                <button id="wireframe" type="button" aria-pressed="false" disabled>线框</button>
+                <button id="tetra-wireframe" type="button" aria-pressed="false" disabled>四面体线框</button>
+                <button id="overhang-lines" type="button" aria-pressed="true" disabled>悬垂线</button>
+                <button id="grid" type="button" aria-pressed="true" disabled>格线</button>
+              </div>
+              <div class="view-actions" role="group" aria-label="标准视图">
+                <button id="view-home" type="button" aria-pressed="true" title="恢复初始视角" disabled>斜视</button>
+                <button id="view-front" type="button" aria-pressed="false" title="从 Z 正向查看 XY 平面" disabled>XY</button>
+                <button id="view-top" type="button" aria-pressed="false" title="从 Y 负向查看 XZ 平面" disabled>XZ</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="viewport" id="viewport" aria-busy="true">
+            <canvas id="model-canvas" tabindex="0" aria-label="三维模型，拖动旋转，滚动缩放"></canvas>
+            <p class="model-transform-hint" id="model-transform-hint" hidden>
+              点击模型显示操作轴 · 底面自动贴合 XY 平面
+            </p>
+            <form class="model-transform-editor" id="model-transform-editor" hidden
+              aria-labelledby="model-transform-label">
+              <label id="model-transform-label" for="model-transform-value">沿 X 轴移动</label>
+              <div class="model-transform-entry">
+                <input id="model-transform-value" type="number" step="any" required>
+                <span id="model-transform-unit">mm</span>
+              </div>
+              <p class="model-transform-editor-hint">应用后模型底面会自动贴合 XY 平面。</p>
+              <p class="model-transform-editor-error" id="model-transform-error" aria-live="polite"></p>
+              <div class="model-transform-editor-actions">
+                <button class="thermal-export" id="model-transform-cancel" type="button">取消</button>
+                <button class="compute-field-button" type="submit">应用</button>
+              </div>
+            </form>
+
+            <div class="view-model-stack">
+              <details class="view-model-info" id="view-model-info">
+                <summary class="view-model-info-heading">
+                  <span>模型信息</span>
+                  <span class="model-kind" id="mesh-kind">—</span>
+                </summary>
+                <p class="file-name" id="file-name">test1_solid.obj</p>
+                <p class="file-path" id="file-path">input/test1_solid.obj</p>
+                <dl class="stats">
+                  <div><dt id="vertex-count-label">顶点（去重后）</dt><dd id="vertex-count">—</dd></div>
+                  <div><dt>三角面</dt><dd id="triangle-count">—</dd></div>
+                  <div data-tetra-stat hidden><dt>四面体数</dt><dd id="tetra-count">—</dd></div>
+                  <div data-tetra-stat hidden><dt>内部顶点数</dt><dd id="interior-count">—</dd></div>
+                  <div data-tetra-stat hidden><dt title="正四面体为 1">形状质量中位数</dt><dd id="tetra-quality">—</dd></div>
+                  <div data-tetra-stat hidden><dt>内部最近邻距中位数</dt><dd id="interior-spacing">—</dd></div>
+                </dl>
+                <dl class="model-extents">
+                  <div><dt>X</dt><dd id="extent-x">—</dd></div>
+                  <div><dt>Y</dt><dd id="extent-y">—</dd></div>
+                  <div><dt>Z</dt><dd id="extent-z">—</dd></div>
+                </dl>
+              </details>
+              <section class="slicing-progress" id="slicing-progress" aria-labelledby="slicing-progress-title" hidden>
+                <div class="slicing-progress-heading">
+                  <span id="slicing-progress-title">切片进展</span>
+                  <output id="slicing-progress-value" for="slicing-progress-bar" aria-live="off">0%</output>
+                </div>
+                <progress id="slicing-progress-bar" max="100" value="0">0%</progress>
+                <p class="slicing-progress-stage" id="slicing-progress-stage" aria-live="polite">准备生成路径</p>
+              </section>
+              <section class="overhang-report" id="overhang-report" aria-labelledby="overhang-report-title" hidden>
+                <div class="overhang-report-heading">
+                  <span id="overhang-report-title">悬垂检查</span>
+                  <output class="overhang-report-count" id="overhang-report-count">—</output>
+                </div>
+                <p class="overhang-report-status" id="overhang-report-status" aria-live="polite"></p>
+                <div class="overhang-color-scale" aria-hidden="true">
+                  <div class="overhang-color-ramp" id="overhang-color-ramp"></div>
+                  <div class="overhang-color-labels">
+                    <span>0°</span>
+                    <span id="overhang-color-threshold">60°</span>
+                    <span>90°</span>
+                  </div>
+                </div>
+                <details class="overhang-report-details" id="overhang-report-details">
+                  <summary>超出的层</summary>
+                  <ol class="overhang-report-list" id="overhang-report-list"></ol>
+                </details>
+              </section>
+              <section class="collision-report" id="collision-report" aria-labelledby="collision-report-title"
+                data-state="checking" hidden>
+                <div class="collision-report-heading">
+                  <div class="collision-report-tabs" role="tablist" aria-label="仿真检查">
+                    <button class="collision-report-tab" id="collision-report-title" type="button" role="tab"
+                      aria-selected="true" aria-controls="collision-report-list">碰撞检查</button>
+                    <button class="collision-report-tab" id="motion-report-tab" type="button" role="tab"
+                      aria-selected="false" aria-controls="collision-report-list" hidden>
+                      <span>关节跳变</span>
+                    </button>
+                  </div>
+                </div>
+                <progress class="collision-report-progress" id="collision-report-progress"
+                  max="100" value="0" hidden>0%</progress>
+                <div class="collision-report-meta">
+                  <p class="collision-report-status" id="collision-report-status" aria-live="polite" hidden></p>
+                  <span class="collision-report-count" id="collision-report-count">—</span>
+                </div>
+                <p class="motion-report-notice" id="motion-report-notice" hidden>
+                  存在关节跳变，必须用 KUKA 控制器或实机验证。
+                </p>
+                <div class="collision-report-list" id="collision-report-list" role="tabpanel"
+                  aria-label="碰撞层列表" hidden></div>
+              </section>
+              <section class="motion-optimize-panel" id="motion-optimize-panel" aria-labelledby="motion-optimize-title" hidden>
+                <div class="motion-optimize-heading">
+                  <span id="motion-optimize-title">关节优化</span>
+                  <span class="motion-optimize-count" id="motion-optimize-count">—</span>
+                </div>
+                <p class="motion-optimize-status" id="motion-optimize-status" aria-live="polite">
+                  对关节跳变位置进行局部重逆解和运动平滑。
+                </p>
+                <div class="motion-optimize-actions">
+                  <button class="motion-optimize-button" id="motion-optimize-button" type="button">
+                    优化关节跳变
+                  </button>
+                  <button class="motion-optimize-cancel" id="motion-optimize-cancel" type="button" hidden>
+                    取消优化
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <div class="thermal-legend" id="thermal-legend" role="group" aria-labelledby="legend-title" hidden>
+              <p id="legend-title">归一化混合场</p>
+              <div class="legend-ramp" aria-hidden="true"></div>
+              <div class="legend-values">
+                <span id="legend-cold">0</span>
+                <span id="legend-mid">0.5</span>
+                <span id="legend-hot">1</span>
+              </div>
+            </div>
+            <div class="orientation" id="orientation" aria-hidden="true" hidden>
+              <span class="axis-x">X<span class="axis-stem"></span></span>
+              <span class="axis-y">Y<span class="axis-stem"></span></span>
+              <span class="axis-z">Z<span class="axis-stem"></span></span>
+            </div>
+            <div class="path-overview" id="path-overview" hidden>
+              <details class="path-legend" id="path-legend">
+                <summary>路径图例</summary>
+                <ul>
+                  <li data-path-role="outer_wall"><span aria-hidden="true"></span>外壁</li>
+                  <li data-path-role="inner_wall"><span aria-hidden="true"></span>内壁</li>
+                  <li data-path-role="top_solid"><span aria-hidden="true"></span>顶部实心</li>
+                  <li data-path-role="bottom_solid"><span aria-hidden="true"></span>底部实心</li>
+                  <li data-path-role="sparse_infill"><span aria-hidden="true"></span>稀疏填充</li>
+                  <li data-path-role="travel"><span aria-hidden="true"></span>空走</li>
+                  <li data-path-role="flow_calibration" hidden><span aria-hidden="true"></span>预挤出校准线</li>
+                </ul>
+              </details>
+              <div class="path-time" title="按路径运动估算，不含预热">
+                <span id="path-time-label">预计打印时间</span>
+                <output id="path-time" aria-labelledby="path-time-label">—</output>
+              </div>
+            </div>
+            <aside class="path-command" id="path-command" aria-labelledby="path-command-title"
+              data-collapsed="false" hidden>
+              <header class="path-command-heading">
+                <h2 id="path-command-title">路径指令</h2>
+                <span data-command-layer></span>
+                <button class="path-command-toggle" id="path-command-toggle" type="button"
+                  aria-expanded="true" aria-controls="path-command-collision path-command-scroll"
+                  aria-label="收起路径指令" title="收起路径指令">
+                  <span class="path-command-toggle-label">收起</span>
+                  <span class="path-command-toggle-icon" aria-hidden="true"></span>
+                </button>
+              </header>
+              <output class="path-command-collision" id="path-command-collision"
+                      data-command-collision data-state="unknown"
+                      aria-live="off" aria-label="当前指令的碰撞检测状态">碰撞未检测</output>
+              <div class="path-command-scroll" id="path-command-scroll"
+                data-command-scroll tabindex="0" role="region" aria-label="指令列表"
+                title="滚轮切换指令。按住 Shift 滚动或横向滚动可查看其他列。">
+                <table aria-label="路径指令，坐标、层厚与相对挤出量以毫米计，速度以毫米每秒计">
+                  <colgroup><col class="path-command-index"><col class="path-command-action"><col span="6"></colgroup>
+                  <thead>
+                    <tr>
+                      <th scope="col">序号</th>
+                      <th scope="col">动作</th>
+                      <th scope="col">X</th>
+                      <th scope="col">Y</th>
+                      <th scope="col">Z</th>
+                      <th scope="col" title="局部层厚（mm）">层厚</th>
+                      <th scope="col" title="相对挤出量（mm）">E 相对</th>
+                      <th scope="col" title="速度（mm/s）">速度</th>
+                    </tr>
+                  </thead>
+                  <tbody data-command-list></tbody>
+                </table>
+              </div>
+            </aside>
+            <div class="path-progress-control" id="path-progress-control" hidden>
+              <div id="path-layer-progress">
+                <div class="path-progress-heading">
+                  <label for="path-progress">路径进度</label>
+                  <output id="path-progress-value" for="path-progress" aria-live="off">0%</output>
+                </div>
+                <div class="range-with-markers">
+                  <input id="path-progress" type="range" min="0" max="0" step="1" value="0">
+                </div>
+              </div>
+              <div id="robot-job-timeline" hidden>
+                <div class="path-progress-heading">
+                  <label for="robot-job-progress">全过程进度</label>
+                  <output id="robot-job-progress-value" for="robot-job-progress" aria-live="off">起始姿态</output>
+                </div>
+                <div class="range-with-markers">
+                  <input id="robot-job-progress" type="range" min="0" max="1000" step="1" value="0" disabled>
+                </div>
+                <div class="robot-job-stages" aria-label="跳转到仿真阶段">
+                  <button type="button" data-robot-stage="entry">起始</button>
+                  <button type="button" data-robot-stage="calibration">校准</button>
+                  <button type="button" data-robot-stage="print">打印</button>
+                  <button type="button" data-robot-stage="return">回位</button>
+                </div>
+              </div>
+            </div>
+            <div class="layer-control" id="layer-control" role="group" aria-labelledby="layer-range-title" hidden>
+              <p class="layer-control-title" id="layer-range-title">层范围</p>
+              <p class="layer-status" id="layer-status" aria-live="polite">等待结果</p>
+              <div class="layer-tracks">
+                <span class="layer-anchor-mark" id="layer-anchor-mark" aria-hidden="true"></span>
+                <input id="layer-min" type="range" min="0" max="0" step="1" value="0" aria-orientation="vertical" aria-label="层范围下限">
+                <input id="layer-max" type="range" min="0" max="0" step="1" value="0" aria-orientation="vertical" aria-label="层范围上限">
+              </div>
+              <div class="layer-readouts" tabindex="0" role="region" aria-label="层范围读数">
+                <div>
+                  <label for="layer-min">下限</label>
+                  <output id="layer-min-value" for="layer-min" aria-live="off">—</output>
+                  <span class="layer-kind-label" id="layer-min-label">—</span>
+                </div>
+                <div>
+                  <label for="layer-max">上限</label>
+                  <output id="layer-max-value" for="layer-max" aria-live="off">—</output>
+                  <span class="layer-kind-label" id="layer-max-label">—</span>
+                </div>
+              </div>
+            </div>
+            <div class="viewer-message" id="loading" role="status">
+              <p id="loading-text">正在加载模型…</p>
+            </div>
+          </div>
+          <div class="viewport-footer">
+            <span><kbd>左键</kbd> 旋转</span>
+            <span><kbd>滚轮</kbd> 缩放</span>
+            <span><kbd>右键</kbd> 平移</span>
+            <button class="theme-toggle" id="theme-toggle" type="button" role="switch" aria-checked="false" aria-label="切换浅色主题" title="切换深色/浅色主题">
+              <span class="theme-label">深色</span>
+              <span class="theme-track" aria-hidden="true"><span class="theme-knob"></span></span>
+              <span class="theme-label">浅色</span>
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
