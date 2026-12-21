@@ -170,6 +170,7 @@ themeToggle.addEventListener('click', () => {
 
 const RAMP_SIZE = 257;
 const MAX_PIXEL_RATIO = 2.0;
+const MAX_MODEL_TRANSFORM_HISTORY = 100;
 const HEAT_RAMP_COLORS = [0x263d95, 0x267aba, 0x36c8bb, 0xf3d66c, 0xe85945];
 const DISPLAY_BUTTONS = { heat: displayThermal, model: displayModel, layers: displayLayers, paths: displayPaths };
 const MODEL_TRANSFORM_HINT = '点击模型显示操作轴 · 底面自动贴合 XY 平面';
@@ -910,6 +911,10 @@ uniform float projectionEnabled;`,
   let modelGumball;
   let modelTransformBusy = false;
   let modelTransformPreviewState;
+  let modelTransformHistory = [];
+  let modelTransformRedo = [];
+  let platformWorldOrigin = null;
+  let platformWorldGridZ = 0;
   let sliceRunOffset = [0, 0, 0];
   let shellPreview;
   let shellPreviewModel;
@@ -1084,6 +1089,33 @@ uniform float projectionEnabled;`,
     ];
   }
 
+  function transformOperationFromMatrix(matrix) {
+    const values = matrix.elements;
+    const identityLinear = Math.abs(values[0] - 1) < 1e-8
+      && Math.abs(values[1]) < 1e-8
+      && Math.abs(values[2]) < 1e-8
+      && Math.abs(values[4]) < 1e-8
+      && Math.abs(values[5] - 1) < 1e-8
+      && Math.abs(values[6]) < 1e-8
+      && Math.abs(values[8]) < 1e-8
+      && Math.abs(values[9]) < 1e-8
+      && Math.abs(values[10] - 1) < 1e-8;
+    return {
+      kind: 'history',
+      axis: null,
+      uniform: false,
+      translation: identityLinear
+        ? [values[12], values[13], values[14]]
+        : null,
+      matrix: matrix.clone(),
+    };
+  }
+
+  function resetModelTransformHistory() {
+    modelTransformHistory = [];
+    modelTransformRedo = [];
+  }
+
   function rebuildDescriptorGeometry(descriptor, data) {
     const geometry = createIndexedGeometry(data);
     geometry.computeVertexNormals();
@@ -1149,11 +1181,11 @@ uniform float projectionEnabled;`,
     }
   }
 
-  async function commitModelTransform(operation) {
-    if (!activeModel) return;
+  async function commitModelTransform(operation, historyMode = 'push') {
+    if (!activeModel) return false;
     if (modelTransformBusy) {
       restoreModelTransformPreview();
-      return;
+      return false;
     }
     modelTransformBusy = true;
     modelGumball?.setBusy(true);
@@ -1179,7 +1211,7 @@ uniform float projectionEnabled;`,
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-      if (!activeModel || activeModel.id !== modelId) return;
+      if (!activeModel || activeModel.id !== modelId) return false;
 
       restoreModelTransformPreview();
       const translation = operation.translation;
@@ -1233,18 +1265,60 @@ uniform float projectionEnabled;`,
         modelGumball?.refresh();
         scheduleRender();
       }
+      if (historyMode === 'push') {
+        modelTransformHistory.push({ matrix: operation.matrix.clone() });
+        if (modelTransformHistory.length > MAX_MODEL_TRANSFORM_HISTORY) {
+          modelTransformHistory.shift();
+        }
+        modelTransformRedo = [];
+      }
+      return true;
     } catch (error) {
       restoreModelTransformPreview();
       importStatus.dataset.state = 'error';
       importStatus.textContent = `模型变换失败。${error.message}`;
       modelGumball?.refresh();
       scheduleRender();
+      return false;
     } finally {
       modelTransformBusy = false;
       modelGumball?.setBusy(false);
       syncPathControls();
       updateExportSummary();
     }
+  }
+
+  async function undoModelTransform() {
+    if (modelTransformBusy || !modelTransformHistory.length) return;
+    const entry = modelTransformHistory.pop();
+    const inverse = entry.matrix.clone().invert();
+    const applied = await commitModelTransform(
+      transformOperationFromMatrix(inverse),
+      'none',
+    );
+    if (!applied) {
+      modelTransformHistory.push(entry);
+      return;
+    }
+    modelTransformRedo.push(entry);
+    modelTransformHint.textContent = '已撤销上一项模型变换';
+    scheduleRender();
+  }
+
+  async function redoModelTransform() {
+    if (modelTransformBusy || !modelTransformRedo.length) return;
+    const entry = modelTransformRedo.pop();
+    const applied = await commitModelTransform(
+      transformOperationFromMatrix(entry.matrix.clone()),
+      'none',
+    );
+    if (!applied) {
+      modelTransformRedo.push(entry);
+      return;
+    }
+    modelTransformHistory.push(entry);
+    modelTransformHint.textContent = '已重做模型变换';
+    scheduleRender();
   }
 
   function selectView(button) {
@@ -1259,6 +1333,15 @@ uniform float projectionEnabled;`,
     bounds.getSize(size);
     bounds.getCenter(center);
     radius = bounds.getBoundingSphere(new THREE.Sphere()).radius;
+    if (refit || !platformWorldOrigin) {
+      platformWorldOrigin = [
+        center.x,
+        center.y,
+        bounds.isEmpty() ? 0 : bounds.min.z,
+      ];
+      platformWorldGridZ = (bounds.isEmpty() ? 0 : bounds.min.z)
+        - Math.max(size.x, size.y, size.z) * 0.005;
+    }
     key.position.set(-0.8, -2.15, 1.7).multiplyScalar(radius).add(center);
     fill.position.set(1.15, 1.4, 0.5).multiplyScalar(radius).add(center);
     key.target.position.copy(center);
@@ -1275,7 +1358,7 @@ uniform float projectionEnabled;`,
     camera.near = radius * 0.005;
     controls.minDistance = radius * 0.09;
     updatePrintPlatform();
-    if (refit || activeView) fitView(activeView ?? views.keys().next().value);
+    if (refit) fitView(activeView ?? views.keys().next().value);
   }
 
   function updateGridDimensions() {
@@ -1314,17 +1397,13 @@ uniform float projectionEnabled;`,
 
   function updatePrintPlatform() {
     const { bed_width_mm: width, bed_depth_mm: depth } = advancedPrintSettings;
-    const generatedBounds = displayMode === 'paths' && !pathsDirty ? pathResult?.commands?.build_volume : null;
-    const span = Math.max(size.x, size.y, size.z);
-    if (generatedBounds) {
-      const [minX, minY, minZ] = generatedBounds.min_mm;
-      const [maxX, maxY] = generatedBounds.max_mm;
-      grid.scale.set(maxX - minX, 1, maxY - minY);
-      grid.position.set((minX + maxX) / 2, (minY + maxY) / 2, minZ - span * 0.005);
-    } else {
-      grid.scale.set(width, 1, depth);
-      grid.position.set(center.x, center.y, bounds.isEmpty() ? 0 : bounds.min.z - span * 0.005);
-    }
+    const origin = platformWorldOrigin ?? [
+      center.x,
+      center.y,
+      bounds.isEmpty() ? 0 : bounds.min.z,
+    ];
+    grid.scale.set(width, 1, depth);
+    grid.position.set(origin[0], origin[1], platformWorldGridZ);
     updateGridDimensions();
     const bedRadius = Math.hypot(grid.scale.x, grid.scale.z) / 2;
     const robotViewDistance = robotMode() ? 6000 : 0;
@@ -2791,10 +2870,8 @@ uniform float projectionEnabled;`,
   }
 
   function robotPlatformOrigin() {
-    const volume = !pathsDirty ? pathResult?.commands?.build_volume : null;
-    if (!volume) return [center.x, center.y, bounds.isEmpty() ? 0 : bounds.min.z];
-    const [x, y, z] = volume.min_mm;
-    return [(x + volume.max_mm[0]) / 2, (y + volume.max_mm[1]) / 2, z];
+    if (platformWorldOrigin) return platformWorldOrigin.slice();
+    return [center.x, center.y, bounds.isEmpty() ? 0 : bounds.min.z];
   }
 
   function setRobotStatus(text, state = 'ready', title = '') {
@@ -3857,6 +3934,7 @@ uniform float projectionEnabled;`,
     }
     clearShellPreview();
     activeModel = next;
+    resetModelTransformHistory();
     meshSizeUserEdited = false;
     model.add(next.object);
     heatField = undefined;
@@ -4958,6 +5036,24 @@ uniform float projectionEnabled;`,
     grid.visible = !grid.visible;
     gridButton.setAttribute('aria-pressed', String(grid.visible));
     render();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.repeat
+        || event.key.toLowerCase() !== 'z') return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (
+      target.isContentEditable
+      || target.tagName === 'INPUT'
+      || target.tagName === 'TEXTAREA'
+      || target.tagName === 'SELECT'
+    )) return;
+    if (document.querySelector('dialog[open]')) return;
+    const stack = event.shiftKey ? modelTransformRedo : modelTransformHistory;
+    if (!stack.length || modelTransformBusy) return;
+    event.preventDefault();
+    if (event.shiftKey) void redoModelTransform();
+    else void undoModelTransform();
   });
 
   themeToggle.addEventListener('click', () => {
